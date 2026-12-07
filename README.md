@@ -113,11 +113,11 @@ practica-5-3-ia-iot/
 ### Opción B — Google Gemini API (AI Studio sin facturación)
 1. Ingresa a `https://aistudio.google.com/apikey` e inicia sesión con tu cuenta Google.
 2. Crea una clave en un proyecto **sin facturación habilitada** (Free Tier).
-3. Verifica en `https://ai.google.dev/gemini-api/docs/pricing` un modelo gratuito con entrada de audio y salida JSON (ej. `gemini-2.5-flash-lite`).
+3. Verifica en `https://ai.google.dev/gemini-api/docs/pricing` un modelo gratuito con entrada de audio y salida JSON (ej. `gemini-3.5-flash-lite`).
 4. Regístrala únicamente en `backend/.env`:
    ```env
    GEMINI_API_KEY=AIza...
-   GEMINI_MODEL=gemini-2.5-flash-lite
+   GEMINI_MODEL=gemini-3.5-flash-lite
    ```
 
 ---

@@ -234,11 +234,11 @@ class GeminiVoiceProvider(VoiceAIProvider):
 
     def __init__(self, api_key: str | None = None, model: str | None = None) -> None:
         self._api_key = (api_key if api_key is not None else os.getenv("GEMINI_API_KEY", "")).strip()
-        self._model = (model if model is not None else os.getenv("GEMINI_MODEL", "gemini-2.5-flash-lite")).strip()
+        self._model = (model if model is not None else os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")).strip()
 
     @property
     def model_name(self) -> str:
-        return self._model or "gemini-2.5-flash-lite"
+        return self._model or "gemini-3.5-flash-lite"
 
     def is_configured(self) -> bool:
         return bool(self._api_key)
