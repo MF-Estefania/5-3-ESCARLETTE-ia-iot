@@ -99,11 +99,16 @@ const wsClient = new WsClient(api, {
 const audioManager = new AudioManager({
   onWaveform: (samples, rms) => ui.drawWaveform(samples, rms),
   onProgress: (elapsedMs, maxMs) => ui.setRecordTimer(elapsedMs, maxMs),
-  onStateChange: ({ recording, mimeType }) => {
-    if (recording) {
+  onStateChange: ({ recording, conversing, phase, mimeType }) => {
+    ui.setConversationUI(Boolean(conversing));
+    if (conversing && phase === "speaking") {
+      ui.setMicStatus(`Conversación activa · Escuchando frase (${mimeType || "audio"})...`);
+    } else if (conversing) {
+      ui.setMicStatus('Conversación activa · Habla natural (di "confirmar", "descartar" o "deja de escuchar")');
+    } else if (recording) {
       ui.setMicStatus(`Grabando (${mimeType || "audio"})... Pulsa Finalizar o espera máx. 8 s`);
     } else {
-      ui.setMicStatus("Micrófono listo · Máximo 8 s / 2 MB");
+      ui.setMicStatus("Micrófono listo · Escucha continua o grabación única (máx. 8 s / 2 MB)");
     }
   }
 });
@@ -188,8 +193,105 @@ function getSelectedProvider() {
   return ui.el.providerSelect?.value || APP_CONFIG.DEFAULT_PROVIDER;
 }
 
+async function processAiProposal(proposal, roundtripMs, providerLabel) {
+  ui.appendLog(
+    "info",
+    `Respuesta IA recibida (${roundtripMs ?? proposal.latencia_ms ?? 0} ms, ${proposal.proveedor || providerLabel}): "${proposal.transcripcion || ""}"`,
+    "PROPUESTA"
+  );
+
+  // Manejo de acciones conversacionales (confirmar, descartar, dejar de escuchar)
+  const convAction = proposal.accion_conversacion || null;
+  if (convAction === "DEJAR_DE_ESCUCHAR") {
+    audioManager.stopConversation();
+    ui.setMicStatus('Escucha detenida por orden de voz ("deja de escuchar"). Micrófono liberado.');
+    ui.appendLog("info", 'Conversación finalizada por orden de voz ("deja de escuchar"). Micrófono apagado.', "VOZ");
+    return;
+  }
+  if (convAction === "CONFIRMAR") {
+    if (controller.activeProposal) {
+      ui.appendLog("ok", 'Confirmación explícita por voz recibida ("confirmar"). Ejecutando orden...', "CONFIRMAR");
+      await handleConfirmProposal();
+    } else {
+      ui.appendLog("warn", 'Dijiste "confirmar", pero no hay ninguna propuesta pendiente.');
+    }
+    return;
+  }
+  if (convAction === "DESCARTAR") {
+    if (controller.activeProposal) {
+      controller.invalidarPropuesta("Propuesta descartada por orden de voz.");
+      ui.appendLog("info", "Propuesta descartada por orden de voz.", "VOZ");
+    }
+    return;
+  }
+
+  const outcome = controller.recibirPropuesta(proposal);
+  if (outcome.accepted) {
+    const hint = audioManager.isConversing()
+      ? 'Di "confirmar" o pulsa Confirmar y ejecutar para enviarlo a AWS/WSS.'
+      : "Pulsa Confirmar y ejecutar para enviarlo a AWS y Postman WSS.";
+    ui.appendLog("info", hint, "CONFIRMAR");
+  }
+}
+
+async function handleToggleConversation() {
+  if (audioManager.isConversing()) {
+    audioManager.stopConversation();
+    aiClient.abortPending();
+    ui.appendLog("info", "Escucha continua detenida por botón. Micrófono liberado.", "VOZ");
+    return;
+  }
+
+  if (!api.isAuthenticated()) {
+    ui.setMicStatus("Inicia sesión en AWS antes de usar escucha continua con Gemini/Groq.", true);
+    ui.appendLog("warn", "Inicia sesión en AWS para activar la conversación continua con IA real.");
+    return;
+  }
+
+  try {
+    ui.appendLog(
+      "ok",
+      'Conversación continua iniciada. Habla natural; di "confirmar" para ejecutar o "deja de escuchar" para apagar el micrófono.',
+      "VOZ"
+    );
+    await audioManager.startConversation({
+      onUtterance: async capture => {
+        try {
+          controller.iniciarInterpretacion();
+          const provider = getSelectedProvider();
+          ui.appendLog(
+            "info",
+            `Turno de voz capturado (${(capture.sizeBytes / 1024).toFixed(1)} KB, ${(capture.durationMs / 1000).toFixed(1)} s) -> ${provider.toUpperCase()}...`,
+            "IA"
+          );
+          const { proposal, roundtripMs } = await aiClient.interpretAudio({
+            blob: capture.blob,
+            mimeType: capture.mimeType,
+            durationMs: capture.durationMs,
+            provider,
+            vehicleId: runtime.vehicleId,
+            token: api.getToken()
+          });
+          await processAiProposal(proposal, roundtripMs, provider);
+        } catch (error) {
+          handleAiOrCaptureError(error);
+        } finally {
+          if (audioManager.isConversing()) {
+            audioManager.resumeConversationListening();
+          }
+        }
+      },
+      onError: err => {
+        ui.appendLog("warn", err?.message || "Error en turno de conversación.");
+      }
+    });
+  } catch (error) {
+    handleAiOrCaptureError(error);
+  }
+}
+
 async function handleRecordStart() {
-  if (audioManager.isRecording()) return;
+  if (audioManager.isRecording() || audioManager.isConversing()) return;
   try {
     controller.iniciarGrabacion();
     ui.appendLog("info", "Captura de micrófono iniciada (límite 8 s / 2 MB)...", "VOZ");
@@ -233,12 +335,7 @@ async function handleRecordStart() {
       token: api.getToken()
     });
 
-    ui.appendLog(
-      "info",
-      `Respuesta IA recibida (${roundtripMs} ms, ${proposal.proveedor || provider}): "${proposal.transcripcion || ""}"`,
-      "PROPUESTA"
-    );
-    controller.recibirPropuesta(proposal);
+    await processAiProposal(proposal, roundtripMs, provider);
   } catch (error) {
     handleAiOrCaptureError(error);
   }
@@ -261,8 +358,7 @@ async function handleTextInterpretation(event) {
         vehicleId: runtime.vehicleId,
         token: api.getToken()
       });
-      ui.appendLog("info", `Propuesta IA recibida (${roundtripMs} ms).`, "PROPUESTA");
-      controller.recibirPropuesta(proposal);
+      await processAiProposal(proposal, roundtripMs, provider);
       return;
     }
 
@@ -277,7 +373,7 @@ async function handleTextInterpretation(event) {
 
     ui.appendLog("info", `[LOCAL] Evaluando texto de prueba sin cuota externa: "${text}"`, "LOCAL");
     const simulated = aiClient.simulateLocalText(text);
-    controller.recibirPropuesta(simulated);
+    await processAiProposal(simulated, simulated.latencia_ms, "simulador-local");
   } catch (error) {
     handleAiOrCaptureError(error);
   }
@@ -427,13 +523,15 @@ function bindEvents() {
     }
   });
 
-  // Captura de voz
+  // Captura de voz (conversación continua + grabación única)
+  ui.el.btnConverse?.addEventListener("click", () => void handleToggleConversation());
   ui.el.btnRecord?.addEventListener("click", () => void handleRecordStart());
   ui.el.btnFinishRecord?.addEventListener("click", () => audioManager.stopRecording());
   ui.el.btnCancelRecord?.addEventListener("click", () => {
+    audioManager.stopConversation();
     audioManager.cancelRecording();
     aiClient.abortPending();
-    controller.cancelarCaptura("Captura/interpretación cancelada manualmente.");
+    controller.cancelarCaptura("Captura/escucha cancelada manualmente.");
   });
 
   // Texto de prueba
@@ -474,16 +572,20 @@ function bindEvents() {
     }
   });
 
-  // Seguridad al ocultar pantalla o cambiar de pestaña del navegador
+  // Seguridad al ocultar pantalla o cambiar de pestaña del navegador:
+  // Libera micrófono y cancela propuestas sin confirmar (sin alarmar si solo cambias a Postman tras confirmar).
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
+      const wasUsingMic = audioManager.isRecording() || audioManager.isConversing();
+      audioManager.stopConversation();
       audioManager.cancelRecording();
       aiClient.abortPending();
-      if (controller.armed || controller.activeProposal || controller.inFlight) {
-        controller.manejarFalloOSeguridad("Pantalla oculta (visibilitychange): propuesta cancelada y control desarmado.", {
-          canReachRest: runtime.apiAvailable && api.isAuthenticated(),
-          enterError: false
-        });
+
+      if (controller.activeProposal) {
+        controller.invalidarPropuesta("Pestaña oculta: propuesta pendiente cancelada por seguridad.");
+        ui.appendLog("warn", "Pestaña oculta: propuesta sin confirmar cancelada por seguridad (confirma antes de cambiar a Postman).");
+      } else if (wasUsingMic) {
+        ui.appendLog("info", "Pestaña oculta: micrófono liberado automáticamente.");
       }
     }
   });

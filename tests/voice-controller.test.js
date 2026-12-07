@@ -207,5 +207,27 @@ export async function runAllVoiceTests() {
     assert(moveCount === 1, "No debe reenviar ninguna orden automáticamente");
   });
 
+  await test("7. Acepta razonamiento de opuestos e indirectas sin romper el rechazo de negaciones puras", () => {
+    const ctrl = new CommandController({ localMode: false });
+    ctrl.actualizarCatalogo(SAMPLE_CATALOG);
+
+    const opp = ctrl.recibirPropuesta({
+      valido: true,
+      transcripcion: "haz lo contrario de avanzar a la izquierda",
+      codigo: "I",
+      duracion_ms: 700,
+      motivo: "Opuesto de avanzar a la izquierda -> RECTO DERECHA"
+    });
+    assert(opp.accepted && opp.proposal.codigo === "I" && opp.proposal.id_comando === 8, "Debió aceptar opuesto -> I (#8)");
+
+    const neg = ctrl.recibirPropuesta({
+      valido: true,
+      transcripcion: "no avances",
+      codigo: "B",
+      duracion_ms: 700
+    });
+    assert(!neg.accepted, "Las negaciones puras siguen siendo rechazadas");
+  });
+
   return results;
 }

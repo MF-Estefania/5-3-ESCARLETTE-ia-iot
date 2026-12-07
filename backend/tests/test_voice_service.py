@@ -149,6 +149,47 @@ class VoiceSchemaValidationTests(unittest.TestCase):
             self.assertFalse(res.valido, f"Debió rechazar frase insegura: {phrase!r}")
             self.assertIsNone(res.codigo)
 
+    def test_accepts_opposites_and_detects_conversation_actions(self):
+        opposite_cases = [
+            ("haz lo contrario de avanzar a la izquierda", "I", 700, 8),
+            ("haz lo contrario de girar a la izquierda", "N", 700, 13),
+            ("haz lo contrario de avanzar", "C", 700, 2),
+            ("en lugar de ir a la izquierda, avanza a la derecha", "I", 700, 8),
+        ]
+        for phrase, code, dur, expected_id in opposite_cases:
+            res = self._validate(
+                {
+                    "valido": True,
+                    "transcripcion": phrase,
+                    "codigo": code,
+                    "duracion_ms": dur,
+                    "motivo": f"Opuesto deducido -> {code}",
+                }
+            )
+            self.assertTrue(res.valido, f"Debió aceptar opuesto '{phrase}', motivo: {res.motivo}")
+            self.assertEqual(res.codigo, code)
+            self.assertEqual(res.id_comando, expected_id)
+
+        conv_cases = [
+            ("deja de escuchar", "DEJAR_DE_ESCUCHAR"),
+            ("apaga el micrófono", "DEJAR_DE_ESCUCHAR"),
+            ("confirmar", "CONFIRMAR"),
+            ("sí", "CONFIRMAR"),
+            ("descartar", "DESCARTAR"),
+        ]
+        for phrase, expected_action in conv_cases:
+            res = self._validate(
+                {
+                    "valido": False,
+                    "transcripcion": phrase,
+                    "codigo": None,
+                    "duracion_ms": 0,
+                }
+            )
+            self.assertFalse(res.valido)
+            self.assertIsNone(res.codigo)
+            self.assertEqual(res.accion_conversacion, expected_action)
+
 
 if __name__ == "__main__":
     unittest.main()

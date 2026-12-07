@@ -1,6 +1,7 @@
-// Módulo desacoplado de captura de micrófono (getUserMedia + MediaRecorder + AnalyserNode).
+// Módulo desacoplado de captura de micrófono (getUserMedia + MediaRecorder + AnalyserNode + VAD).
 // Sin dependencias de DOM: reutilizable posteriormente dentro de CONTROL (4.1).
-// Garantiza límite de 8 s, máximo 2 MB, selección MIME compatible (iOS/Android/Desktop) y liberación de pistas.
+// Soporta captura individual (Grabar/Finalizar) y conversación continua manos libres
+// (detección automática de voz/silencio por turnos <= 8 s / 2 MB hasta "dejar de escuchar" o botón).
 
 import { APP_CONFIG } from "./config.js";
 
@@ -33,6 +34,8 @@ export class AudioManager {
     maxDurationMs = APP_CONFIG.MAX_AUDIO_DURATION_MS,
     minDurationMs = APP_CONFIG.MIN_AUDIO_DURATION_MS,
     maxBytes = APP_CONFIG.MAX_AUDIO_BYTES,
+    vadSpeechThreshold = 0.022,
+    vadSilenceHoldMs = 1150,
     onWaveform = () => {},
     onProgress = () => {},
     onStateChange = () => {}
@@ -40,6 +43,8 @@ export class AudioManager {
     this.maxDurationMs = maxDurationMs;
     this.minDurationMs = minDurationMs;
     this.maxBytes = maxBytes;
+    this.vadSpeechThreshold = vadSpeechThreshold;
+    this.vadSilenceHoldMs = vadSilenceHoldMs;
     this.onWaveform = onWaveform;
     this.onProgress = onProgress;
     this.onStateChange = onStateChange;
@@ -58,6 +63,15 @@ export class AudioManager {
     this.peakRms = 0;
     this.selectedMime = "";
 
+    // Estado de escucha continua (conversación fluida por turnos)
+    this.conversing = false;
+    this.conversationPaused = false;
+    this.utteranceActive = false;
+    this.speechDetectedSinceMs = 0;
+    this.lastVoiceAtMs = 0;
+    this.onUtteranceCallback = null;
+    this.onConversationErrorCallback = null;
+
     this._resolveStop = null;
     this._rejectStop = null;
   }
@@ -75,10 +89,11 @@ export class AudioManager {
     return this.recording;
   }
 
-  async startRecording() {
-    if (this.recording) {
-      throw new Error("Ya existe una grabación de audio en curso.");
-    }
+  isConversing() {
+    return this.conversing;
+  }
+
+  async #openMicStream() {
     if (!AudioManager.isSupported()) {
       const err = new Error("Este navegador no soporta captura de audio con MediaRecorder. Usa el texto de prueba.");
       err.code = "UNSUPPORTED";
@@ -107,21 +122,36 @@ export class AudioManager {
       throw err;
     }
 
+    this.selectedMime = mime;
+    return stream;
+  }
+
+  #createRecorder(stream) {
+    try {
+      const options = this.selectedMime ? { mimeType: this.selectedMime, audioBitsPerSecond: 64000 } : undefined;
+      return options ? new MediaRecorder(stream, options) : new MediaRecorder(stream);
+    } catch {
+      return new MediaRecorder(stream);
+    }
+  }
+
+  /**
+   * Modo individual: graba un clip hasta Finalizar o máximo 8 s.
+   */
+  async startRecording() {
+    if (this.recording || this.conversing) {
+      throw new Error("Ya existe una sesión de micrófono activa.");
+    }
+
+    const stream = await this.#openMicStream();
     this.stream = stream;
     this.chunks = [];
     this.cancelled = false;
     this.peakRms = 0;
-    this.selectedMime = mime;
 
-    try {
-      const options = mime ? { mimeType: mime, audioBitsPerSecond: 64000 } : undefined;
-      this.recorder = options ? new MediaRecorder(stream, options) : new MediaRecorder(stream);
-    } catch {
-      this.recorder = new MediaRecorder(stream);
-    }
-
-    this.selectedMime = this.recorder.mimeType || mime || "audio/webm";
-    this.#setupWaveformAnalyser(stream);
+    this.recorder = this.#createRecorder(stream);
+    this.selectedMime = this.recorder.mimeType || this.selectedMime || "audio/webm";
+    this.#setupSingleShotAnalyser(stream);
 
     const capturePromise = new Promise((resolve, reject) => {
       this._resolveStop = resolve;
@@ -192,7 +222,7 @@ export class AudioManager {
     this.startedAtMs = performance.now();
     this.recording = true;
     this.recorder.start(250);
-    this.onStateChange({ recording: true, mimeType: this.selectedMime });
+    this.onStateChange({ recording: true, conversing: false, phase: "recording", mimeType: this.selectedMime });
 
     this.autoStopTimer = setTimeout(() => {
       if (this.recording) {
@@ -203,7 +233,88 @@ export class AudioManager {
     return capturePromise;
   }
 
+  /**
+   * Modo conversación continua: mantiene el micrófono abierto escuchando turnos naturales
+   * con detección automática de voz y silencio (VAD) hasta que el usuario diga "deja de escuchar"
+   * o pulse el botón "Dejar de escuchar".
+   */
+  async startConversation({ onUtterance, onError } = {}) {
+    if (this.conversing) return;
+    if (this.recording) {
+      this.cancelRecording();
+    }
+
+    const stream = await this.#openMicStream();
+    this.stream = stream;
+    this.conversing = true;
+    this.conversationPaused = false;
+    this.utteranceActive = false;
+    this.speechDetectedSinceMs = 0;
+    this.lastVoiceAtMs = 0;
+    this.onUtteranceCallback = typeof onUtterance === "function" ? onUtterance : () => {};
+    this.onConversationErrorCallback = typeof onError === "function" ? onError : () => {};
+
+    this.#setupConversationVad(stream);
+    this.onStateChange({
+      recording: false,
+      conversing: true,
+      phase: "listening",
+      mimeType: this.selectedMime
+    });
+  }
+
+  pauseConversationListening() {
+    this.conversationPaused = true;
+    this.speechDetectedSinceMs = 0;
+    if (this.utteranceActive && this.recorder && this.recorder.state !== "inactive") {
+      this.cancelled = true;
+      try {
+        this.recorder.stop();
+      } catch {
+        // Ignorar
+      }
+    }
+  }
+
+  resumeConversationListening() {
+    if (!this.conversing) return;
+    this.conversationPaused = false;
+    this.speechDetectedSinceMs = 0;
+    this.onProgress(0, this.maxDurationMs);
+    this.onStateChange({
+      recording: false,
+      conversing: true,
+      phase: "listening",
+      mimeType: this.selectedMime
+    });
+  }
+
+  stopConversation() {
+    if (!this.conversing && !this.stream) return;
+    this.conversing = false;
+    this.conversationPaused = false;
+    this.utteranceActive = false;
+    this.cancelled = true;
+    if (this.recorder && this.recorder.state !== "inactive") {
+      try {
+        this.recorder.stop();
+      } catch {
+        // Ignorar
+      }
+    }
+    this.#cleanupResources();
+  }
+
   stopRecording() {
+    if (this.conversing && this.utteranceActive && this.recorder && this.recorder.state !== "inactive") {
+      this.cancelled = false;
+      try {
+        this.recorder.stop();
+      } catch {
+        // Ignorar
+      }
+      return;
+    }
     if (!this.recording || !this.recorder) return;
     this.cancelled = false;
     try {
@@ -216,6 +327,10 @@ export class AudioManager {
   }
 
   cancelRecording() {
+    if (this.conversing) {
+      this.stopConversation();
+      return;
+    }
     if (!this.recording && !this.stream) return;
     this.cancelled = true;
     try {
@@ -229,7 +344,148 @@ export class AudioManager {
     }
   }
 
-  #setupWaveformAnalyser(stream) {
+  #startConversationSegment() {
+    if (!this.conversing || !this.stream || this.utteranceActive || this.conversationPaused) return;
+    this.utteranceActive = true;
+    this.cancelled = false;
+    this.chunks = [];
+    this.peakRms = 0;
+    this.startedAtMs = performance.now();
+    this.lastVoiceAtMs = this.startedAtMs;
+
+    const rec = this.#createRecorder(this.stream);
+    this.recorder = rec;
+    this.selectedMime = rec.mimeType || this.selectedMime || "audio/webm";
+
+    rec.addEventListener("dataavailable", event => {
+      if (event.data && event.data.size > 0) {
+        this.chunks.push(event.data);
+      }
+    });
+
+    rec.addEventListener("error", event => {
+      this.utteranceActive = false;
+      this.recorder = null;
+      this.onConversationErrorCallback?.(new Error(event?.error?.message || "Error al capturar turno de voz."));
+    });
+
+    rec.addEventListener("stop", () => {
+      if (this.autoStopTimer) {
+        clearTimeout(this.autoStopTimer);
+        this.autoStopTimer = null;
+      }
+      const durationMs = Math.max(0, Math.round(performance.now() - this.startedAtMs));
+      const wasCancelled = this.cancelled || !this.conversing;
+      const mimeType = (rec.mimeType || this.selectedMime || "audio/webm").trim();
+      const peakRms = this.peakRms;
+      const blob = new Blob(this.chunks, { type: mimeType });
+
+      this.chunks = [];
+      this.utteranceActive = false;
+      if (this.recorder === rec) {
+        this.recorder = null;
+      }
+      this.onProgress(0, this.maxDurationMs);
+
+      if (wasCancelled) return;
+      if (durationMs < this.minDurationMs || blob.size === 0 || peakRms < 0.012) {
+        this.resumeConversationListening();
+        return;
+      }
+      if (blob.size > this.maxBytes) {
+        this.onConversationErrorCallback?.(new Error("El fragmento de voz excedió 2 MB; habla frases más cortas."));
+        this.resumeConversationListening();
+        return;
+      }
+
+      // Pausar escucha mientras la IA procesa este turno
+      this.conversationPaused = true;
+      this.onUtteranceCallback?.({
+        blob,
+        sizeBytes: blob.size,
+        durationMs,
+        mimeType,
+        peakRms
+      });
+    });
+
+    rec.start(200);
+    this.onStateChange({
+      recording: true,
+      conversing: true,
+      phase: "speaking",
+      mimeType: this.selectedMime
+    });
+
+    this.autoStopTimer = setTimeout(() => {
+      if (this.utteranceActive && this.recorder === rec && rec.state !== "inactive") {
+        rec.stop();
+      }
+    }, this.maxDurationMs);
+  }
+
+  #setupConversationVad(stream) {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      this.audioContext = new AudioCtx();
+      const source = this.audioContext.createMediaStreamSource(stream);
+      this.analyser = this.audioContext.createAnalyser();
+      this.analyser.fftSize = 256;
+      source.connect(this.analyser);
+
+      const buffer = new Float32Array(this.analyser.fftSize);
+      const tick = () => {
+        if (!this.conversing || !this.analyser) return;
+        this.analyser.getFloatTimeDomainData(buffer);
+
+        let sumSq = 0;
+        for (let i = 0; i < buffer.length; i += 1) {
+          sumSq += buffer[i] * buffer[i];
+        }
+        const rms = Math.sqrt(sumSq / buffer.length);
+        const now = performance.now();
+
+        this.onWaveform(buffer, rms);
+
+        if (!this.conversationPaused) {
+          if (!this.utteranceActive) {
+            if (rms >= this.vadSpeechThreshold) {
+              if (!this.speechDetectedSinceMs) {
+                this.speechDetectedSinceMs = now;
+              } else if (now - this.speechDetectedSinceMs >= 110) {
+                this.speechDetectedSinceMs = 0;
+                this.#startConversationSegment();
+              }
+            } else {
+              this.speechDetectedSinceMs = 0;
+            }
+          } else {
+            if (rms > this.peakRms) this.peakRms = rms;
+            if (rms >= this.vadSpeechThreshold * 0.72) {
+              this.lastVoiceAtMs = now;
+            }
+            const elapsedMs = Math.min(this.maxDurationMs, Math.round(now - this.startedAtMs));
+            this.onProgress(elapsedMs, this.maxDurationMs);
+
+            const silentFor = now - this.lastVoiceAtMs;
+            if (elapsedMs >= 500 && silentFor >= this.vadSilenceHoldMs) {
+              if (this.recorder && this.recorder.state !== "inactive") {
+                this.recorder.stop();
+              }
+            }
+          }
+        }
+
+        this.rafId = requestAnimationFrame(tick);
+      };
+      this.rafId = requestAnimationFrame(tick);
+    } catch {
+      // Si AudioContext no está disponible, degradar a grabación manual
+    }
+  }
+
+  #setupSingleShotAnalyser(stream) {
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return;
@@ -257,12 +513,16 @@ export class AudioManager {
       };
       this.rafId = requestAnimationFrame(tick);
     } catch {
-      // Continuar grabación aunque AudioContext falle en algún navegador móvil
+      // Continuar grabación aunque AudioContext falle
     }
   }
 
   #cleanupResources() {
     this.recording = false;
+    this.conversing = false;
+    this.conversationPaused = false;
+    this.utteranceActive = false;
+    this.speechDetectedSinceMs = 0;
     if (this.autoStopTimer) {
       clearTimeout(this.autoStopTimer);
       this.autoStopTimer = null;
@@ -290,7 +550,7 @@ export class AudioManager {
     this.chunks = [];
     this.onProgress(0, this.maxDurationMs);
     this.onWaveform(null, 0);
-    this.onStateChange({ recording: false, mimeType: this.selectedMime });
+    this.onStateChange({ recording: false, conversing: false, phase: "idle", mimeType: this.selectedMime });
   }
 
   #friendlyMicError(error) {

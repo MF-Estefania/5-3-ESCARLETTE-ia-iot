@@ -20,6 +20,7 @@ export const VOICE_STATES = Object.freeze({
 
 const INJECTION_RE = /\b(select|insert|update|delete|drop|alter|union|exec)\b|(\/vehiculos\/|\/admin\/|https?:\/\/|<script|eval\(|--|;\s*$)/i;
 const NEGATION_RE = /(^\s*no\b|\bno\s+(?:te\s+)?(?:muevas|avances|retrocedas|gires|vayas|desplaces|enciendas|prendas|pongas|actives|hagas|ejecutes|toques|endereces|jorobes)|\b(?:mejor\s+no|no\s+quiero|nunca|jamas|tampoco|no\s+hagas\s+nada)\b)/i;
+const OPPOSITE_OR_CORRECTION_RE = /\b(?:lo\s+contrario|lo\s+opuesto|al\s+reves|sentido\s+contrario|lado\s+contrario|lado\s+opuesto|direccion\s+contraria|direccion\s+opuesta|en\s+vez\s+de|en\s+lugar\s+de|mejor\s+(?:avanza|retrocede|gira|ve|mueve|enciende|pon|haz|deten|para))\b/i;
 const MULTI_CONNECTOR_RE = /\b(?:y\s+luego|y\s+despues|primero\b.*\by\b|luego|despues|tambien|ademas)\b/i;
 
 const INTENT_PATTERNS = [
@@ -54,7 +55,9 @@ function checkTranscriptionSafety(transcripcion) {
     return "Instrucción rechazada por contener rutas, SQL o código no permitido.";
   }
   const plain = stripAccents(clean).toLowerCase();
-  if (NEGATION_RE.test(plain)) {
+  const isOppositeOrCorrection = OPPOSITE_OR_CORRECTION_RE.test(plain);
+
+  if (!isOppositeOrCorrection && NEGATION_RE.test(plain)) {
     return "Orden negada rechazada por seguridad.";
   }
 
@@ -69,7 +72,7 @@ function checkTranscriptionSafety(transcripcion) {
     matched.delete("giro_izq");
     matched.delete("giro_der");
   }
-  if (matched.size >= 2) {
+  if (!isOppositeOrCorrection && matched.size >= 2) {
     return "Se detectaron múltiples órdenes en la misma frase; indica un solo movimiento.";
   }
   if (MULTI_CONNECTOR_RE.test(plain) && matched.size >= 1) {
@@ -182,6 +185,8 @@ export class CommandController {
       };
     }
 
+    const briefMotivo = typeof raw.motivo === "string" && raw.motivo.trim() ? raw.motivo.trim().slice(0, 220) : null;
+
     if (code === "STOP") {
       return {
         ok: true,
@@ -192,6 +197,7 @@ export class CommandController {
           id_comando: null,
           nombre_comando: "DETENER",
           duracion_ms: raw.duracion_ms,
+          motivo: briefMotivo,
           proveedor: String(raw.proveedor || "ia"),
           modelo: String(raw.modelo || "-"),
           latencia_ms: Number.isFinite(raw.latencia_ms) ? Math.max(0, Math.round(raw.latencia_ms)) : 0,
@@ -212,6 +218,7 @@ export class CommandController {
           id_comando: realCmd.id_comando,
           nombre_comando: realCmd.nombre,
           duracion_ms: raw.duracion_ms,
+          motivo: briefMotivo,
           proveedor: String(raw.proveedor || "ia"),
           modelo: String(raw.modelo || "-"),
           latencia_ms: Number.isFinite(raw.latencia_ms) ? Math.max(0, Math.round(raw.latencia_ms)) : 0,
@@ -234,6 +241,7 @@ export class CommandController {
             id_comando: null,
             nombre_comando: ref.nombre,
             duracion_ms: raw.duracion_ms,
+            motivo: briefMotivo,
             proveedor: String(raw.proveedor || "simulador-local"),
             modelo: String(raw.modelo || "reglas-locales"),
             latencia_ms: Number.isFinite(raw.latencia_ms) ? Math.max(0, Math.round(raw.latencia_ms)) : 0,

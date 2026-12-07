@@ -57,9 +57,56 @@ DISTINCT_INTENT_GROUPS = (
 )
 
 
+# Frases explícitas de inversión / opuesto o corrección que resuelven a un único movimiento
+OPPOSITE_OR_CORRECTION_RE = re.compile(
+    r"\b(?:lo\s+contrario|lo\s+opuesto|al\s+reves|sentido\s+contrario|lado\s+contrario|"
+    r"lado\s+opuesto|direccion\s+contraria|direccion\s+opuesta|en\s+vez\s+de|en\s+lugar\s+de|"
+    r"mejor\s+(?:avanza|retrocede|gira|ve|mueve|enciende|pon|haz|deten|para))\b",
+    re.IGNORECASE,
+)
+
+# Comandos conversacionales (controlan el micrófono o confirman/descartan propuestas, nunca envían códigos)
+STOP_LISTENING_RE = re.compile(
+    r"\b(?:deja\s+de\s+escuchar|dejar\s+de\s+escuchar|deten(?:er)?\s+la\s+escucha|"
+    r"apaga(?:r)?\s+(?:el\s+)?microfono|termina(?:r)?\s+(?:la\s+)?conversacion|"
+    r"ya\s+no\s+escuches|silenciar\s+microfono|adios|hasta\s+luego)\b",
+    re.IGNORECASE,
+)
+CONFIRM_CONVERSATION_RE = re.compile(
+    r"^\s*(?:si|sí|confirmar|confirmo|confirmado|ejecutar|ejecuta|aprobado|dale\s+confirmar|si\s+confirmo|si\s+ejecuta|de\s+acuerdo|aceptar|acepto)\s*[.!]?\s*$",
+    re.IGNORECASE,
+)
+DISCARD_CONVERSATION_RE = re.compile(
+    r"^\s*(?:descartar|descarta|cancelar|cancela|cancela\s+la\s+propuesta|olvidalo|rechazar|no\s+confirmar|anular)\s*[.!]?\s*$",
+    re.IGNORECASE,
+)
+
+
 def _strip_accents(text: str) -> str:
     normalized = unicodedata.normalize("NFD", text)
     return "".join(ch for ch in normalized if unicodedata.category(ch) != "Mn")
+
+
+def detect_conversation_action(
+    transcripcion: str,
+    raw_action: Any = None,
+) -> Optional[Literal["CONFIRMAR", "DESCARTAR", "DEJAR_DE_ESCUCHAR"]]:
+    """Detecta acciones de control de conversación (no son códigos de vehículo)."""
+    if isinstance(raw_action, str):
+        norm = raw_action.strip().upper()
+        if norm in ("CONFIRMAR", "DESCARTAR", "DEJAR_DE_ESCUCHAR"):
+            return norm  # type: ignore[return-value]
+
+    plain = _strip_accents((transcripcion or "").strip()).lower()
+    if not plain:
+        return None
+    if STOP_LISTENING_RE.search(plain):
+        return "DEJAR_DE_ESCUCHAR"
+    if CONFIRM_CONVERSATION_RE.match(plain):
+        return "CONFIRMAR"
+    if DISCARD_CONVERSATION_RE.match(plain):
+        return "DESCARTAR"
+    return None
 
 
 def detect_transcription_rejection_reason(transcripcion: str) -> Optional[str]:
@@ -73,10 +120,12 @@ def detect_transcription_rejection_reason(transcripcion: str) -> Optional[str]:
             return "Instrucción rechazada por contener rutas, SQL o código no permitido."
 
     plain = _strip_accents(text).lower()
+    is_opposite_or_correction = bool(OPPOSITE_OR_CORRECTION_RE.search(plain))
 
-    for pattern in NEGATION_PATTERNS:
-        if pattern.search(plain):
-            return "Instrucción negada rechazada por seguridad."
+    if not is_opposite_or_correction:
+        for pattern in NEGATION_PATTERNS:
+            if pattern.search(plain):
+                return "Instrucción negada rechazada por seguridad."
 
     matched_intents = {name for name, pat in DISTINCT_INTENT_GROUPS if pat.search(text)}
     # Resolver frases compuestas válidas de un solo comando (ej. "avanza en diagonal izquierda")
@@ -88,12 +137,11 @@ def detect_transcription_rejection_reason(transcripcion: str) -> Optional[str]:
         matched_intents.discard("giro_izq")
         matched_intents.discard("giro_der")
 
-    if len(matched_intents) >= 2:
+    if not is_opposite_or_correction and len(matched_intents) >= 2:
         return "Se detectaron múltiples órdenes en una sola frase; indica únicamente un movimiento."
 
     for pattern in MULTI_ORDER_CONNECTORS:
         if pattern.search(plain) and len(matched_intents) >= 1:
-            # Si usa conector secuencial tipo "avanza y luego..." o "avanza también..."
             if re.search(r"\b(?:y\s+luego|y\s+despues|primero|luego|despues|tambien|ademas)\b", plain):
                 return "Se detectó una instrucción compuesta o secuencial; solo se admite un movimiento."
 
@@ -119,6 +167,7 @@ class VoiceInterpretResponse(BaseModel):
     nombre_comando: Optional[str] = None
     id_comando: Optional[int] = None
     motivo: Optional[str] = None
+    accion_conversacion: Optional[Literal["CONFIRMAR", "DESCARTAR", "DEJAR_DE_ESCUCHAR"]] = None
     proveedor: str
     modelo: str
     latencia_ms: int = Field(default=0, ge=0)
@@ -167,7 +216,11 @@ def validate_proposal_against_catalog(
     """
     safe_latency = max(0, int(latency_ms)) if isinstance(latency_ms, (int, float)) else 0
 
-    def reject(motivo: str, transcripcion: str = "") -> VoiceInterpretResponse:
+    def reject(
+        motivo: str,
+        transcripcion: str = "",
+        accion_conversacion: Optional[Literal["CONFIRMAR", "DESCARTAR", "DEJAR_DE_ESCUCHAR"]] = None,
+    ) -> VoiceInterpretResponse:
         return VoiceInterpretResponse(
             valido=False,
             transcripcion=transcripcion.strip()[:300],
@@ -176,6 +229,7 @@ def validate_proposal_against_catalog(
             nombre_comando=None,
             id_comando=None,
             motivo=motivo,
+            accion_conversacion=accion_conversacion,
             proveedor=provider,
             modelo=model,
             latencia_ms=safe_latency,
@@ -190,6 +244,7 @@ def validate_proposal_against_catalog(
     raw_codigo = raw_payload.get("codigo")
     raw_duracion = raw_payload.get("duracion_ms")
     raw_motivo = raw_payload.get("motivo")
+    raw_accion = raw_payload.get("accion_conversacion")
 
     if type(raw_valido) is not bool:
         return reject("Tipo inválido en el campo 'valido' (se requiere booleano).")
@@ -198,6 +253,19 @@ def validate_proposal_against_catalog(
         return reject("Tipo inválido en el campo 'transcripcion' (se requiere texto).")
 
     transcripcion = raw_transcripcion.strip()[:300]
+    conv_action = detect_conversation_action(transcripcion, raw_accion)
+
+    if conv_action is not None:
+        action_notes = {
+            "DEJAR_DE_ESCUCHAR": "El usuario indicó dejar de escuchar.",
+            "CONFIRMAR": "Confirmación por voz detectada para la propuesta pendiente.",
+            "DESCARTAR": "Descarte por voz detectado para la propuesta pendiente.",
+        }
+        return reject(
+            action_notes[conv_action],
+            transcripcion=transcripcion,
+            accion_conversacion=conv_action,
+        )
 
     # Si el propio modelo ya indicó que no es una instrucción válida
     if not raw_valido:
@@ -231,6 +299,8 @@ def validate_proposal_against_catalog(
             transcripcion=transcripcion,
         )
 
+    brief_reason = raw_motivo.strip()[:220] if isinstance(raw_motivo, str) and raw_motivo.strip() else None
+
     # Validar contra catálogo real activo del vehículo (+ STOP directo)
     if code_norm == "STOP":
         return VoiceInterpretResponse(
@@ -240,7 +310,8 @@ def validate_proposal_against_catalog(
             duracion_ms=raw_duracion,
             nombre_comando="DETENER",
             id_comando=None,
-            motivo=None,
+            motivo=brief_reason,
+            accion_conversacion=None,
             proveedor=provider,
             modelo=model,
             latencia_ms=safe_latency,
@@ -264,7 +335,8 @@ def validate_proposal_against_catalog(
         duracion_ms=raw_duracion,
         nombre_comando=matched.nombre.strip(),
         id_comando=matched.id_comando,
-        motivo=None,
+        motivo=brief_reason,
+        accion_conversacion=None,
         proveedor=provider,
         modelo=model,
         latencia_ms=safe_latency,

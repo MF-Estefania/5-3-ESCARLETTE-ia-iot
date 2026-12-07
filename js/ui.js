@@ -29,6 +29,8 @@ export class VoiceUI {
       micStatusText: document.getElementById("mic-status-text"),
       recordTimerText: document.getElementById("record-timer-text"),
 
+      btnConverse: document.getElementById("btn-converse"),
+      btnConverseLabel: document.getElementById("btn-converse-label"),
       btnRecord: document.getElementById("btn-record"),
       btnFinishRecord: document.getElementById("btn-finish-record"),
       btnCancelRecord: document.getElementById("btn-cancel-record"),
@@ -208,10 +210,27 @@ export class VoiceUI {
     }
 
     const busy = state === VOICE_STATES.RECORDING || state === VOICE_STATES.INTERPRETING;
-    if (this.el.btnRecord) this.el.btnRecord.disabled = busy;
+    if (this.el.btnRecord) this.el.btnRecord.disabled = busy || this.conversingActive;
     if (this.el.btnFinishRecord) this.el.btnFinishRecord.disabled = state !== VOICE_STATES.RECORDING;
-    if (this.el.btnCancelRecord) this.el.btnCancelRecord.disabled = !busy;
+    if (this.el.btnCancelRecord) this.el.btnCancelRecord.disabled = !busy && !this.conversingActive;
     if (this.el.btnSendText) this.el.btnSendText.disabled = busy;
+  }
+
+  setConversationUI(active) {
+    this.conversingActive = Boolean(active);
+    if (this.el.btnConverseLabel) {
+      this.el.btnConverseLabel.textContent = active ? "Dejar de escuchar" : "Escuchar";
+    }
+    if (this.el.btnConverse) {
+      this.el.btnConverse.classList.toggle("cv-btn-mint", active);
+      this.el.btnConverse.classList.toggle("cv-btn-primary", !active);
+    }
+    if (this.el.btnRecord) {
+      this.el.btnRecord.disabled = active;
+    }
+    if (this.el.btnCancelRecord) {
+      this.el.btnCancelRecord.disabled = !active;
+    }
   }
 
   setMicStatus(text, highlightTextFallback = false) {
@@ -280,6 +299,7 @@ export class VoiceUI {
           transcripcion: proposal.transcripcion,
           codigo: proposal.codigo,
           duracion_ms: proposal.duracion_ms,
+          ...(proposal.motivo ? { razonamiento: proposal.motivo } : {}),
           proveedor: proposal.proveedor,
           modelo: proposal.modelo
         };

@@ -104,15 +104,16 @@
             </div>
           </div>
 
-          <!-- Botones explícitos de grabación + DETENER prioritario directo sin IA -->
+          <!-- Botones explícitos de conversación continua, grabación única y DETENER prioritario sin IA -->
           <div class="voice-actions-row">
-            <button id="btn-record" type="button" class="btn btn-sm cv-btn-primary">
+            <button id="btn-converse" type="button" class="btn btn-sm cv-btn-primary" title="Escucha continua manos libres hasta decir 'deja de escuchar' o pulsar Dejar de escuchar">
               <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" aria-hidden="true">
                 <rect x="9" y="2" width="6" height="11" rx="3"/>
                 <path d="M5 10a7 7 0 0 0 14 0M12 17v4"/>
               </svg>
-              <span>Grabar</span>
+              <span id="btn-converse-label">Escuchar</span>
             </button>
+            <button id="btn-record" type="button" class="btn btn-sm cv-btn-outline" title="Grabar una sola frase (máximo 8 s)">Grabar 1</button>
             <button id="btn-finish-record" type="button" class="btn btn-sm cv-btn-mint" disabled>Finalizar</button>
             <button id="btn-cancel-record" type="button" class="btn btn-sm cv-btn-outline" disabled>Cancelar</button>
             <button id="btn-stop-direct" type="button" class="btn btn-sm cv-btn-danger ms-auto" title="Parada prioritaria directa sin pasar por IA (atajo: Escape)">

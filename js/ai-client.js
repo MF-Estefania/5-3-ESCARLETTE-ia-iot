@@ -215,6 +215,68 @@ export class AiClient {
     const started = performance.now();
     const clean = String(text || "").trim();
     const plain = stripAccents(clean);
+    const latencyMs = () => Math.max(1, Math.round(performance.now() - started));
+
+    if (/\b(deja\s+de\s+escuchar|dejar\s+de\s+escuchar|apaga\s+el\s+microfono|termina\s+la\s+conversacion|adios)\b/.test(plain)) {
+      return {
+        valido: false,
+        transcripcion: clean,
+        codigo: null,
+        duracion_ms: 0,
+        motivo: "El usuario indicó dejar de escuchar.",
+        accion_conversacion: "DEJAR_DE_ESCUCHAR",
+        proveedor: "simulador-local",
+        modelo: "reglas-locales",
+        latencia_ms: latencyMs(),
+        modo_entrada: "texto"
+      };
+    }
+
+    if (/^\s*(si|confirmar|confirmo|ejecutar|ejecuta|aceptar)\s*[.!]?\s*$/.test(plain)) {
+      return {
+        valido: false,
+        transcripcion: clean,
+        codigo: null,
+        duracion_ms: 0,
+        motivo: "Confirmación por voz detectada.",
+        accion_conversacion: "CONFIRMAR",
+        proveedor: "simulador-local",
+        modelo: "reglas-locales",
+        latencia_ms: latencyMs(),
+        modo_entrada: "texto"
+      };
+    }
+
+    const dur = /\bpoco\b/.test(plain) ? 500 : /\bmas\b/.test(plain) ? 900 : 700;
+
+    // Razonamiento de opuestos en simulador local (ej. "haz lo contrario de avanzar a la izquierda" -> I)
+    if (/\b(lo\s+contrario|lo\s+opuesto|al\s+reves|lado\s+opuesto|sentido\s+contrario)\b/.test(plain)) {
+      const oppositeRules = [
+        { re: /\bdiagonal\s+(?:a\s+la\s+)?izquierda\b/, code: "F", note: "Opuesto de diagonal izquierda -> DIAGONAL DERECHA" },
+        { re: /\bdiagonal\s+(?:a\s+la\s+)?derecha\b/, code: "D", note: "Opuesto de diagonal derecha -> DIAGONAL IZQUIERDA" },
+        { re: /\b(?:gira|girar|vuelta|dobla)\s+(?:a\s+la\s+)?izquierda\b/, code: "N", note: "Opuesto de giro izquierda -> GIRO DERECHA" },
+        { re: /\b(?:gira|girar|vuelta|dobla)\s+(?:a\s+la\s+)?derecha\b/, code: "M", note: "Opuesto de giro derecha -> GIRO IZQUIERDA" },
+        { re: /\bizquierda\b/, code: "I", note: "Opuesto de avanzar a la izquierda -> RECTO DERECHA" },
+        { re: /\bderecha\b/, code: "G", note: "Opuesto de avanzar a la derecha -> RECTO IZQUIERDA" },
+        { re: /\b(?:avanza|avanzar|adelante|frente)\b/, code: "C", note: "Opuesto de avanzar -> RETROCEDER" },
+        { re: /\b(?:retrocede|retroceder|atras|reversa)\b/, code: "B", note: "Opuesto de retroceder -> AVANZAR" }
+      ];
+      const hit = oppositeRules.find(r => r.re.test(plain));
+      if (hit) {
+        return {
+          valido: true,
+          transcripcion: clean,
+          codigo: hit.code,
+          duracion_ms: dur,
+          motivo: hit.note,
+          accion_conversacion: null,
+          proveedor: "simulador-local",
+          modelo: "reglas-locales",
+          latencia_ms: latencyMs(),
+          modo_entrada: "texto"
+        };
+      }
+    }
 
     const patterns = [
       { code: "STOP", re: /\b(detente|deten|detener|alto|para|parar|frena|frenar|stop)\b/ },
@@ -244,9 +306,6 @@ export class AiClient {
       return true;
     });
 
-    const dur = /\bpoco\b/.test(plain) ? 500 : /\bmas\b/.test(plain) ? 900 : 700;
-    const latencyMs = Math.max(1, Math.round(performance.now() - started));
-
     if (filtered.length !== 1) {
       return {
         valido: false,
@@ -257,9 +316,10 @@ export class AiClient {
           filtered.length > 1
             ? "Múltiples órdenes detectadas en la misma frase."
             : "No coincide con un comando único del catálogo.",
+        accion_conversacion: null,
         proveedor: "simulador-local",
         modelo: "reglas-locales",
-        latencia_ms: latencyMs,
+        latencia_ms: latencyMs(),
         modo_entrada: "texto"
       };
     }
@@ -270,9 +330,10 @@ export class AiClient {
       codigo: filtered[0].code,
       duracion_ms: dur,
       motivo: null,
+      accion_conversacion: null,
       proveedor: "simulador-local",
       modelo: "reglas-locales",
-      latencia_ms: latencyMs,
+      latencia_ms: latencyMs(),
       modo_entrada: "texto"
     };
   }
