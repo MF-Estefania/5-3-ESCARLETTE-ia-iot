@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pruebas Unitarias · SCARLETTE VOZ · IA (Práctica 5.3)</title>
+  <link rel="icon" type="image/svg+xml" href="../favicon.svg">
+  <style>
+    body {
+      margin: 0;
+      padding: 24px;
+      background: #0b0711;
+      color: #f7f1fa;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    .wrap {
+      max-width: 860px;
+      margin: 0 auto;
+      background: rgba(24, 15, 35, 0.94);
+      border: 1px solid rgba(255, 77, 166, 0.45);
+      border-radius: 14px;
+      padding: 20px 24px;
+    }
+    h1 { margin: 0 0 6px; font-size: 1.25rem; color: #ff8bc8; }
+    .sub { color: #bba9c7; font-size: 0.85rem; margin-bottom: 16px; }
+    .summary {
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-weight: 800;
+      margin-bottom: 16px;
+      border: 1px solid transparent;
+    }
+    .summary.ok { background: rgba(57, 230, 163, 0.16); border-color: #39e6a3; color: #c8ffea; }
+    .summary.fail { background: rgba(255, 77, 109, 0.2); border-color: #ff4d6d; color: #ffd4dc; }
+    ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+    li {
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: rgba(12, 7, 19, 0.86);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 0.88rem;
+    }
+    .badge { font-weight: 800; font-size: 0.78rem; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+    .pass { background: rgba(57, 230, 163, 0.18); color: #39e6a3; }
+    .err { background: rgba(255, 77, 109, 0.22); color: #ff4d6d; }
+    a { color: #ff8bc8; text-decoration: none; font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>SCARLETTE VOZ · IA — Pruebas Unitarias (Práctica 5.3)</h1>
+    <div class="sub">Validación sintética JSON, catálogo real, confirmación explícita, STOP sin IA y desarme seguro.</div>
+    <div id="summary" class="summary">Ejecutando pruebas...</div>
+    <ul id="list"></ul>
+    <p style="margin-top: 16px;"><a href="../index.html">Volver a SCARLETTE VOZ · IA</a></p>
+  </div>
+
+  <script type="module">
+    import { runAllVoiceTests } from "./voice-controller.test.js";
+
+    const results = await runAllVoiceTests();
+    const passed = results.filter(r => r.passed).length;
+    const summary = document.getElementById("summary");
+    const list = document.getElementById("list");
+
+    summary.textContent = `${passed}/${results.length} APROBADAS`;
+    summary.className = `summary ${passed === results.length ? "ok" : "fail"}`;
+
+    for (const item of results) {
+      const li = document.createElement("li");
+      const nameSpan = document.createElement("span");
+      nameSpan.textContent = item.name + (item.passed ? "" : ` — ${item.detail}`);
+      const badge = document.createElement("span");
+      badge.className = `badge ${item.passed ? "pass" : "err"}`;
+      badge.textContent = item.passed ? "APROBADA" : "FALLÓ";
+      li.append(nameSpan, badge);
+      list.appendChild(li);
+    }
+  </script>
+</body>
+</html>

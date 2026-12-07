@@ -1,0 +1,29 @@
+# Secretos y entorno local (NUNCA subir claves reales)
+.env
+backend/.env
+*.env.local
+*.pem
+*.key
+
+# Entornos virtuales Python y caché
+.venv/
+venv/
+backend/.venv/
+backend/venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Archivos temporales de audio (no deben almacenarse)
+*.wav
+*.webm
+*.mp4
+*.m4a
+*.ogg
+*.mp3
+
+# Sistema operativo / editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

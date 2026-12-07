@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0711">
+  <title>SCARLETTE VOZ · IA para IoT (Práctica 5.3)</title>
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link
+    href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+    rel="stylesheet"
+    integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH"
+    crossorigin="anonymous"
+  >
+  <link rel="stylesheet" href="./css/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Saltar al panel de control por voz</a>
+
+  <!-- Encabezado compacto con indicadores reales IA / API / WSS / RDS -->
+  <header class="cv-header">
+    <div class="container-fluid cv-container">
+      <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <div class="brand-wrap">
+          <div class="brand-logo" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#ff8bc8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="9" y="2" width="6" height="11" rx="3"/>
+              <path d="M5 10a7 7 0 0 0 14 0"/>
+              <path d="M12 17v4M8 21h8"/>
+            </svg>
+          </div>
+          <div>
+            <h1 class="brand-title m-0">SCARLETTE <span class="brand-accent">VOZ · IA</span></h1>
+            <div class="brand-subtitle d-none d-md-block">Práctica 5.3 · Lenguaje natural con IA (Groq / Gemini), REST y WSS en AWS</div>
+          </div>
+        </div>
+
+        <div class="status-strip" role="status" aria-live="polite">
+          <span class="status-pill" title="Estado del servicio auxiliar de IA">
+            <span id="ind-ia-dot" class="status-dot dot-muted"></span>
+            <span>IA:</span>
+            <strong id="ind-ia-text">Verificando...</strong>
+          </span>
+          <span class="status-pill" title="Salud de las 21 APIs en AWS EC2">
+            <span id="ind-api-dot" class="status-dot dot-muted"></span>
+            <span>API:</span>
+            <strong id="ind-api-text">Verificando...</strong>
+          </span>
+          <span class="status-pill" title="Canal WebSocket en tiempo real">
+            <span id="ind-ws-dot" class="status-dot dot-muted"></span>
+            <span>WSS:</span>
+            <strong id="ind-ws-text">Desconectado</strong>
+          </span>
+          <span class="status-pill" title="Diagnóstico real de MySQL en AWS RDS">
+            <span id="ind-rds-dot" class="status-dot dot-muted"></span>
+            <span>RDS:</span>
+            <strong id="ind-rds-text">Sin verificar</strong>
+          </span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Navegación compacta por pestañas en móvil (0 scroll vertical en teléfono) -->
+  <nav class="mobile-tabs d-lg-none" role="tablist" aria-label="Secciones de control por voz">
+    <button type="button" class="mobile-tab-btn is-active" data-tab="conexion" role="tab" aria-selected="true">Conexión</button>
+    <button type="button" class="mobile-tab-btn" data-tab="voz" role="tab" aria-selected="false">Voz IA</button>
+    <button type="button" class="mobile-tab-btn" data-tab="catalogo" role="tab" aria-selected="false">Catálogo</button>
+    <button type="button" class="mobile-tab-btn" data-tab="eventos" role="tab" aria-selected="false">Eventos</button>
+  </nav>
+
+  <!-- Contenido principal: 2 columnas sin scroll en escritorio / 4 pestañas compactas en móvil -->
+  <main id="main-content" class="cv-main container-fluid cv-container" data-active-tab="conexion">
+    <div class="dashboard-grid">
+      <!-- COLUMNA IZQUIERDA (Escritorio): Voz IA + Propuesta + Confirmación + Catálogo -->
+      <section class="col-left">
+        <!-- Panel principal de captura de voz e interpretación IA -->
+        <article class="cv-card voice-card" data-mobile-pane="voz">
+          <div class="card-head">
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+              <h2 class="card-title m-0">Control por Voz con IA</h2>
+              <span id="voice-state-badge" class="state-badge state-disarmed">DESARMADO</span>
+              <span id="mode-badge" class="overlay-pill pill-local">MODO LOCAL</span>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+              <label for="provider-select" class="visually-hidden">Proveedor de IA</label>
+              <select id="provider-select" class="form-select form-select-sm cv-input provider-select" aria-label="Proveedor de IA gratuito">
+                <option value="groq">Groq (Whisper + Llama)</option>
+                <option value="gemini">Gemini (Audio JSON)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="privacy-bar" role="note">
+            <span>Aviso de privacidad: el audio se envía únicamente al proveedor de IA seleccionado vía HTTPS y no se almacena en disco. No grabes a terceros. Hardware desconectado.</span>
+          </div>
+
+          <!-- Onda de audio + barra de progreso (máx 8 s / 2 MB) -->
+          <div class="wave-stage">
+            <canvas id="waveform-canvas" class="wave-canvas" width="640" height="72" aria-label="Onda de audio del micrófono"></canvas>
+            <div class="wave-meta">
+              <span id="mic-status-text" class="wave-status">Micrófono listo · Máximo 8 s / 2 MB</span>
+              <span id="record-timer-text" class="wave-timer">0.0 / 8.0 s</span>
+            </div>
+          </div>
+
+          <!-- Botones explícitos de grabación + DETENER prioritario directo sin IA -->
+          <div class="voice-actions-row">
+            <button id="btn-record" type="button" class="btn btn-sm cv-btn-primary">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" aria-hidden="true">
+                <rect x="9" y="2" width="6" height="11" rx="3"/>
+                <path d="M5 10a7 7 0 0 0 14 0M12 17v4"/>
+              </svg>
+              <span>Grabar</span>
+            </button>
+            <button id="btn-finish-record" type="button" class="btn btn-sm cv-btn-mint" disabled>Finalizar</button>
+            <button id="btn-cancel-record" type="button" class="btn btn-sm cv-btn-outline" disabled>Cancelar</button>
+            <button id="btn-stop-direct" type="button" class="btn btn-sm cv-btn-danger ms-auto" title="Parada prioritaria directa sin pasar por IA (atajo: Escape)">
+              DETENER (Esc)
+            </button>
+          </div>
+
+          <!-- Entrada de texto de prueba claramente identificada (si no hay micrófono o se deniega permiso) -->
+          <form id="text-fallback-form" class="text-test-row" autocomplete="off">
+            <div class="text-test-label-row">
+              <label for="text-test-input" class="text-test-label">Texto de prueba (respaldo sin micrófono o permiso denegado)</label>
+              <span id="text-test-mode-hint" class="text-test-hint">Usa IA real con sesión o simulador en local</span>
+            </div>
+            <div class="d-flex gap-2">
+              <input
+                id="text-test-input"
+                type="text"
+                maxlength="240"
+                class="form-control form-control-sm cv-input"
+                placeholder="Ej. Avanza un poco, gira a la izquierda, enciende las luces..."
+                autocapitalize="none"
+                autocorrect="off"
+              >
+              <button id="btn-send-text" type="submit" class="btn btn-sm cv-btn-outline text-nowrap">Interpretar</button>
+            </div>
+          </form>
+
+          <!-- Propuesta IA: Transcripción + Código real + JSON legible + Confirmar/Descartar -->
+          <div class="proposal-box" aria-live="polite">
+            <div class="proposal-top">
+              <div>
+                <div class="mini-label">Transcripción reconocida</div>
+                <div id="transcript-text" class="transcript-value">Sin captura reciente.</div>
+              </div>
+              <div class="text-end">
+                <div class="mini-label">Código real propuesto</div>
+                <div id="proposed-code-badge" class="code-pill code-empty">Sin propuesta</div>
+              </div>
+            </div>
+
+            <div class="proposal-bottom">
+              <pre id="proposal-json-view" class="json-preview" aria-label="Propuesta JSON estructurada">{ "estado": "esperando captura de voz o texto de prueba" }</pre>
+
+              <div class="proposal-controls">
+                <button id="btn-confirm-proposal" type="button" class="btn btn-sm cv-btn-confirm" disabled>Confirmar y ejecutar</button>
+                <button id="btn-discard-proposal" type="button" class="btn btn-sm cv-btn-outline" disabled>Descartar</button>
+                <div class="pipeline-strip" aria-label="Trazabilidad de evento">
+                  <span id="stage-proposal" class="stage-chip">Propuesta: —</span>
+                  <span id="stage-http" class="stage-chip">HTTP: —</span>
+                  <span id="stage-wss" class="stage-chip">WSS: —</span>
+                  <span id="stage-latency" class="stage-chip">Latencia: —</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- Catálogo real y frases en español (pestaña Catálogo en móvil / inferior izquierda en escritorio) -->
+        <article class="cv-card catalog-card" data-mobile-pane="catalogo">
+          <div class="card-head">
+            <h2 class="card-title m-0">Catálogo Real y Frases de Voz</h2>
+            <span id="catalog-count-pill" class="overlay-pill pill-muted">Referencia local (13 + STOP)</span>
+          </div>
+          <div class="table-scroll">
+            <table class="table table-sm table-dark cv-table m-0">
+              <thead>
+                <tr>
+                  <th>Cód.</th>
+                  <th>Movimiento</th>
+                  <th>Frases de ejemplo en español</th>
+                  <th class="text-end">Catálogo RDS</th>
+                </tr>
+              </thead>
+              <tbody id="catalog-tbody"></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+
+      <!-- COLUMNA DERECHA (Escritorio): Conexión AWS + Seguridad + Consola de eventos -->
+      <section class="col-right">
+        <!-- Conexión AWS, sesión, vehículo, WSS y modo seguro -->
+        <article class="cv-card conn-card" data-mobile-pane="conexion">
+          <div class="card-head">
+            <h2 class="card-title m-0">Conexión AWS y Seguridad</h2>
+            <span id="session-user-pill" class="overlay-pill pill-muted">Sin sesión</span>
+          </div>
+
+          <div id="auth-feedback" class="auth-feedback" role="alert" hidden></div>
+
+          <form id="login-form" class="login-grid" autocomplete="on">
+            <div>
+              <label for="login-user" class="mini-label">Usuario AWS</label>
+              <input
+                id="login-user"
+                type="text"
+                class="form-control form-control-sm cv-input"
+                placeholder="usuario"
+                autocomplete="username"
+                autocapitalize="none"
+                autocorrect="off"
+                spellcheck="false"
+                required
+              >
+            </div>
+            <div>
+              <label for="login-pass" class="mini-label">Contraseña</label>
+              <input
+                id="login-pass"
+                type="password"
+                class="form-control form-control-sm cv-input"
+                placeholder="••••••••"
+                autocomplete="current-password"
+                required
+              >
+            </div>
+            <div class="login-actions">
+              <button id="btn-login" type="submit" class="btn btn-sm cv-btn-primary w-100">Conectar</button>
+              <button id="btn-logout" type="button" class="btn btn-sm cv-btn-outline w-100" hidden>Cerrar sesión</button>
+            </div>
+          </form>
+
+          <div class="vehicle-row">
+            <div class="flex-grow-1">
+              <label for="vehicle-select" class="mini-label">Vehículo autorizado</label>
+              <select id="vehicle-select" class="form-select form-select-sm cv-input" disabled>
+                <option value="1">#1 Terreneitor (inicia sesión para cargar)</option>
+              </select>
+            </div>
+            <div class="d-flex gap-1 align-items-end">
+              <button id="btn-ws-connect" type="button" class="btn btn-sm cv-btn-outline" disabled>WSS</button>
+              <button id="btn-refresh-health" type="button" class="btn btn-sm cv-btn-outline" title="Refrescar diagnóstico IA, API y RDS">Salud</button>
+            </div>
+          </div>
+
+          <!-- Interruptor Modo Local predeterminado + Habilitación explícita -->
+          <div class="safety-box">
+            <div class="form-check form-switch m-0">
+              <input class="form-check-input" type="checkbox" role="switch" id="toggle-local-mode" checked>
+              <label class="form-check-label safety-label" for="toggle-local-mode">
+                Modo local (simulación segura sin envíos REST)
+              </label>
+            </div>
+            <div class="d-flex align-items-center justify-content-between gap-2 mt-2">
+              <button id="btn-arm-toggle" type="button" class="btn btn-sm cv-btn-mint flex-grow-1">Habilitar control</button>
+              <button id="btn-stop-conn" type="button" class="btn btn-sm cv-btn-danger">DETENER</button>
+            </div>
+            <div class="safety-note">
+              Inicia desarmado. En modo remoto requiere sesión, API y WSS activos, más confirmación manual de cada propuesta.
+            </div>
+          </div>
+        </article>
+
+        <!-- Consola de eventos en tiempo real (transcripción, propuesta, confirmación, HTTP, WSS) -->
+        <article class="cv-card console-card" data-mobile-pane="eventos">
+          <div class="card-head">
+            <h2 class="card-title m-0">Consola de Eventos y Latencia</h2>
+            <div class="d-flex align-items-center gap-2">
+              <button id="btn-sim-fault" type="button" class="btn btn-xs cv-btn-outline" title="Probar desarme seguro simulado (429 / JSON inválido)">Test fallo</button>
+              <button id="btn-clear-console" type="button" class="btn btn-xs cv-btn-outline">Limpiar</button>
+            </div>
+          </div>
+          <div id="event-console" class="console-body" role="log" aria-live="polite" aria-relevant="additions"></div>
+        </article>
+      </section>
+    </div>
+  </main>
+
+  <footer class="cv-footer">
+    <div class="container-fluid cv-container d-flex flex-wrap justify-content-between align-items-center gap-1">
+      <span>Karen Marín · Ingeniería en Sistemas Computacionales · Implementación de Soluciones I © 2026</span>
+      <span class="footer-links">
+        <a href="./tests/test-runner.html" target="_blank" rel="noopener">Pruebas unitarias</a>
+        <span>·</span>
+        <a href="https://api-terreneitor-km2026.duckdns.org/docs" target="_blank" rel="noopener">Swagger 21 APIs</a>
+        <span>·</span>
+        <a href="https://api-terreneitor-km2026.duckdns.org/voice/docs" target="_blank" rel="noopener">Swagger Voz IA</a>
+      </span>
+    </div>
+  </footer>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
