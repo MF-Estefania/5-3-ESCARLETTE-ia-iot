@@ -178,8 +178,9 @@ export class ApiClient {
     }
   }
 
-  async getVehicles() {
-    const { data } = await this.request("/vehiculos", { method: "GET" });
+  async getVehicles(rol = "usuario") {
+    const endpoint = rol === "administradora" || rol === "administrador" ? "/admin/unidades" : "/mis-vehiculos";
+    const { data } = await this.request(endpoint, { method: "GET" });
     return Array.isArray(data) ? data : [];
   }
 
@@ -197,14 +198,16 @@ export class ApiClient {
     if (!Number.isInteger(id) || id <= 0) {
       throw new Error("Identificador de vehículo inválido para solicitar ticket WSS.");
     }
-    const { data } = await this.request(`/vehiculos/${id}/ws-ticket`, { method: "POST" });
-    if (!data?.ticket) {
+    const { data } = await this.request(`/auth/ws-ticket?id_vehiculo=${encodeURIComponent(id)}`, {
+      method: "POST"
+    });
+    if (!data?.ticket || typeof data.ticket !== "string") {
       throw new Error("El backend no devolvió un ticket WSS válido.");
     }
     return data.ticket;
   }
 
-  async sendMovement(vehicleId, idComando) {
+  async sendMovement(vehicleId, idComando, origen = APP_CONFIG.COMMAND_ORIGIN) {
     const vId = Number(vehicleId);
     const cId = Number(idComando);
     if (!Number.isInteger(vId) || vId <= 0 || !Number.isInteger(cId) || cId <= 0) {
@@ -212,7 +215,7 @@ export class ApiClient {
     }
     return this.request(`/vehiculos/${vId}/movimientos`, {
       method: "POST",
-      body: JSON.stringify({ id_comando: cId })
+      body: JSON.stringify({ id_comando: cId, origen })
     });
   }
 
@@ -222,8 +225,7 @@ export class ApiClient {
       throw new Error("Identificador de vehículo inválido para detener.");
     }
     return this.request(`/vehiculos/${vId}/detener`, {
-      method: "POST",
-      body: JSON.stringify({})
+      method: "POST"
     });
   }
 

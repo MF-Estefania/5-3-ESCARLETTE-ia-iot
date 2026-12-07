@@ -66,10 +66,10 @@ practica-5-3-ia-iot/
 | :--- | :--- | :--- |
 | Salud API + RDS | `GET /sistema/salud` | Indicadores reales `API` y `RDS` (`Sin verificar` si no existe diagnóstico) |
 | Autenticación | `POST /auth/login`, `GET /auth/me`, `POST /auth/logout` | Sesión JWT (`Bearer` en `sessionStorage`) |
-| Flota y catálogo | `GET /vehiculos`, `GET /vehiculos/{id}/comandos` | Carga dinámica de `id_comando` y códigos activos reales |
-| Ticket WSS | `POST /vehiculos/{id}/ws-ticket` | Apertura autenticada de `wss://.../ws/vehiculos/{id}?ticket=...` |
-| Movimiento | `POST /vehiculos/{id}/movimientos` (`{"id_comando": N}`) | Envío único solo tras confirmación explícita del usuario |
-| Parada prioritaria | `POST /vehiculos/{id}/detener` (`{}`) | `DETENER` directo sin IA y parada de seguridad |
+| Flota y catálogo | `GET /mis-vehiculos` (o `/admin/unidades`), `GET /vehiculos/{id}/comandos` | Carga dinámica de `id_comando` y códigos activos reales |
+| Ticket WSS | `POST /auth/ws-ticket?id_vehiculo={id}` | Apertura autenticada de `wss://.../ws/vehiculos/{id}?ticket=...` |
+| Movimiento | `POST /vehiculos/{id}/movimientos` (`{"id_comando": N, "origen": "scarlette_voz"}`) | Envío único solo tras confirmación explícita del usuario |
+| Parada prioritaria | `POST /vehiculos/{id}/detener` | `DETENER` directo sin IA y parada de seguridad |
 | **Servicio auxiliar (nuevo)** | `POST /voice/interpret`, `GET /voice/health` | Propuesta JSON validada (no pertenece a las 21 APIs ni ejecuta órdenes) |
 
 ---

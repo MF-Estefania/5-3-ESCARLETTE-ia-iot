@@ -32,6 +32,7 @@ export const APP_CONFIG = Object.freeze({
   VOICE_DOCS_URL: "https://api-terreneitor-km2026.duckdns.org/voice/docs",
 
   DEFAULT_VEHICLE_ID: 1,
+  COMMAND_ORIGIN: "scarlette_voz",
   REQUEST_TIMEOUT_MS: 8000,
   AI_TIMEOUT_MS: 28000,
   HEALTH_POLL_MS: 20000,

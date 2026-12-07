@@ -168,7 +168,7 @@ async function hydrateAuthenticatedSession(usuario) {
   ui.setAuthFeedback(`Sesión activa como ${usuario.nombre_usuario} (${usuario.rol}).`, true);
 
   try {
-    const vehicles = await api.getVehicles();
+    const vehicles = await api.getVehicles(usuario?.rol);
     if (vehicles.length > 0) {
       const preferred = vehicles.find(v => Number(v.id_vehiculo) === APP_CONFIG.DEFAULT_VEHICLE_ID) || vehicles[0];
       runtime.vehicleId = Number(preferred.id_vehiculo);
