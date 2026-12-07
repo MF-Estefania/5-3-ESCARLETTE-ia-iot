@@ -132,7 +132,7 @@ async function refreshDiagnostics() {
   if (ui.el.providerSelect && aiHealth.providers) {
     for (const opt of ui.el.providerSelect.options) {
       const info = aiHealth.providers[opt.value];
-      const base = opt.value === "groq" ? "Groq (Whisper + Llama)" : "Gemini (Audio JSON)";
+      const base = opt.value === "groq" ? "Groq (Whisper + Chat JSON)" : "Gemini (Audio JSON)";
       if (info && info.disponible) {
         opt.textContent = `${base} · Activo`;
       } else if (info && !info.disponible) {

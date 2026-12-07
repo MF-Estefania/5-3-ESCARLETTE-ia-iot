@@ -355,7 +355,7 @@ class GroqVoiceProvider(VoiceAIProvider):
             stt_model if stt_model is not None else os.getenv("GROQ_STT_MODEL", "whisper-large-v3-turbo")
         ).strip()
         self._chat_model = (
-            chat_model if chat_model is not None else os.getenv("GROQ_CHAT_MODEL", "llama-3.3-70b-versatile")
+            chat_model if chat_model is not None else os.getenv("GROQ_CHAT_MODEL", "openai/gpt-oss-20b")
         ).strip()
 
     @property

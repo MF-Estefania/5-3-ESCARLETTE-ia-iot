@@ -102,12 +102,12 @@ practica-5-3-ia-iot/
 ### Opción A — Groq (Free Plan: Whisper + Llama JSON)
 1. Ingresa a `https://console.groq.com/keys` e inicia sesión con cuenta gratuita (**no contrates Developer ni agregues tarjeta**).
 2. Pulsa **Create API Key**, asigna un nombre (ej. `scarlette-5-3`) y copia la clave (`gsk_...`).
-3. Verifica en `https://console.groq.com/docs/rate-limits` los modelos disponibles en Free Plan (`whisper-large-v3-turbo` y `llama-3.3-70b-versatile`).
+3. Verifica en `https://console.groq.com/docs/rate-limits` los modelos disponibles en Free Plan (`whisper-large-v3-turbo` y `openai/gpt-oss-20b`).
 4. Regístrala únicamente en `backend/.env` dentro del servidor:
    ```env
    GROQ_API_KEY=gsk_...
    GROQ_STT_MODEL=whisper-large-v3-turbo
-   GROQ_CHAT_MODEL=llama-3.3-70b-versatile
+   GROQ_CHAT_MODEL=openai/gpt-oss-20b
    ```
 
 ### Opción B — Google Gemini API (AI Studio sin facturación)
