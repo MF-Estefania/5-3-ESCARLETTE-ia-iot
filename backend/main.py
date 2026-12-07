@@ -242,7 +242,7 @@ async def voice_health() -> VoiceHealthResponse:
 @app.post("/voice/interpret", response_model=VoiceInterpretResponse, tags=["Interpretación IA"])
 async def interpret_voice(
     request: Request,
-    provider: Literal["gemini", "groq"] = Form("groq"),
+    provider: Literal["gemini", "groq"] = Form("gemini"),
     vehicle_id: int = Form(1, ge=1),
     duration_ms: Optional[int] = Form(default=None),
     audio: Optional[UploadFile] = File(default=None),

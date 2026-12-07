@@ -51,10 +51,10 @@ export const APP_CONFIG = Object.freeze({
 
   // Proveedores gratuitos soportados
   PROVIDERS: Object.freeze([
-    { id: "groq", label: "Groq (Whisper + Llama JSON)" },
-    { id: "gemini", label: "Gemini (Audio Multimodal JSON)" }
+    { id: "gemini", label: "Gemini (Audio Multimodal JSON)" },
+    { id: "groq", label: "Groq (Whisper + Llama JSON)" }
   ]),
-  DEFAULT_PROVIDER: "groq"
+  DEFAULT_PROVIDER: "gemini"
 });
 
 // Referencia oficial de los 13 comandos del Terreneitor (#1) + STOP directo
