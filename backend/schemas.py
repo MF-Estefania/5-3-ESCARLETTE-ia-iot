@@ -67,9 +67,10 @@ OPPOSITE_OR_CORRECTION_RE = re.compile(
 
 # Comandos conversacionales (controlan el micrófono o confirman/descartan propuestas, nunca envían códigos)
 STOP_LISTENING_RE = re.compile(
-    r"\b(?:deja\s+de\s+escuchar|dejar\s+de\s+escuchar|deten(?:er)?\s+la\s+escucha|"
-    r"apaga(?:r)?\s+(?:el\s+)?microfono|termina(?:r)?\s+(?:la\s+)?conversacion|"
-    r"ya\s+no\s+escuches|silenciar\s+microfono|adios|hasta\s+luego)\b",
+    r"\b(?:deja\s+de\s+escuchar|dejar\s+de\s+escuchar|para\s+de\s+escuchar|deten(?:er)?\s+la\s+escucha|"
+    r"apaga(?:r)?\s+(?:el\s+)?microfono|cierra(?:r)?\s+(?:el\s+)?microfono|"
+    r"termina(?:r)?\s+(?:la\s+)?conversacion|ya\s+no\s+escuches|silenciar\s+microfono|"
+    r"adios|hasta\s+luego|nos\s+vemos|chao|chau|bye)\b",
     re.IGNORECASE,
 )
 CONFIRM_CONVERSATION_RE = re.compile(

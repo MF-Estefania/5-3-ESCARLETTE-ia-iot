@@ -339,6 +339,12 @@ export class CommandController {
     this.onLog("info", reason);
   }
 
+  finalizarInterpretacionSinCambio() {
+    if (this.state === VOICE_STATES.INTERPRETING) {
+      this.#setState(this.activeProposal ? VOICE_STATES.PROPOSAL : VOICE_STATES.DISARMED);
+    }
+  }
+
   recibirPropuesta(rawProposal, { nowMs = Date.now() } = {}) {
     const check = this.validarPropuesta(rawProposal);
     if (!check.ok) {
@@ -389,10 +395,10 @@ export class CommandController {
     }
 
     const proposal = this.activeProposal;
-    this.activeProposal = null;
-    this.onProposalChange(null, { confirmed: true, proposal });
 
     if (this.localMode) {
+      this.activeProposal = null;
+      this.onProposalChange(null, { confirmed: true, proposal });
       this.activeMovement = proposal.codigo === "STOP" ? null : proposal.codigo;
       this.#setState(VOICE_STATES.CONFIRMED);
       this.onLog(
@@ -407,9 +413,9 @@ export class CommandController {
       return { mode: "local", proposal };
     }
 
+    // Verificar estado armado ANTES de consumir la propuesta para que el usuario no la pierda
     if (!this.armed) {
-      this.#setState(VOICE_STATES.DISARMED);
-      throw new Error("El control remoto está DESARMADO. Habilítalo explícitamente antes de confirmar.");
+      throw new Error("El control remoto está DESARMADO. Pulsa 'Habilitar control' en Conexión AWS y vuelve a confirmar.");
     }
     if (!authenticated || !apiReady || !wsReady) {
       this.desarmar("Pérdida de canal API/WSS al intentar confirmar.", { canReachRest: apiReady, enterError: true });
@@ -421,6 +427,9 @@ export class CommandController {
     if (proposal.codigo !== "STOP" && !proposal.id_comando) {
       throw new Error(`El código ${proposal.codigo} no tiene id_comando activo en el catálogo real.`);
     }
+
+    this.activeProposal = null;
+    this.onProposalChange(null, { confirmed: true, proposal });
 
     const epoch = ++this.requestEpoch;
     this.inFlight = true;

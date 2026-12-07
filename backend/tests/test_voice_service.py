@@ -172,6 +172,8 @@ class VoiceSchemaValidationTests(unittest.TestCase):
 
         conv_cases = [
             ("deja de escuchar", "DEJAR_DE_ESCUCHAR"),
+            ("Adiós.", "DEJAR_DE_ESCUCHAR"),
+            ("hasta luego", "DEJAR_DE_ESCUCHAR"),
             ("apaga el micrófono", "DEJAR_DE_ESCUCHAR"),
             ("confirmar", "CONFIRMAR"),
             ("sí", "CONFIRMAR"),

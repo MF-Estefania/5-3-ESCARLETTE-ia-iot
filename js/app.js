@@ -193,6 +193,16 @@ function getSelectedProvider() {
   return ui.el.providerSelect?.value || APP_CONFIG.DEFAULT_PROVIDER;
 }
 
+const CLIENT_STOP_LISTENING_RE =
+  /\b(?:deja\s+de\s+escuchar|dejar\s+de\s+escuchar|para\s+de\s+escuchar|deten(?:er)?\s+la\s+escucha|apaga(?:r)?\s+(?:el\s+)?microfono|cierra(?:r)?\s+(?:el\s+)?microfono|termina(?:r)?\s+(?:la\s+)?conversacion|ya\s+no\s+escuches|silenciar\s+microfono|adios|hasta\s+luego|nos\s+vemos|chao|chau|bye)\b/i;
+
+function normalizeTextForMatch(str) {
+  return String(str || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
 async function processAiProposal(proposal, roundtripMs, providerLabel) {
   ui.appendLog(
     "info",
@@ -200,12 +210,18 @@ async function processAiProposal(proposal, roundtripMs, providerLabel) {
     "PROPUESTA"
   );
 
-  // Manejo de acciones conversacionales (confirmar, descartar, dejar de escuchar)
-  const convAction = proposal.accion_conversacion || null;
+  // Manejo de acciones conversacionales (confirmar, descartar, dejar de escuchar / adiós)
+  const plainTranscript = normalizeTextForMatch(proposal.transcripcion);
+  let convAction = proposal.accion_conversacion || null;
+  if (!convAction && CLIENT_STOP_LISTENING_RE.test(plainTranscript)) {
+    convAction = "DEJAR_DE_ESCUCHAR";
+  }
+
   if (convAction === "DEJAR_DE_ESCUCHAR") {
     audioManager.stopConversation();
-    ui.setMicStatus('Escucha detenida por orden de voz ("deja de escuchar"). Micrófono liberado.');
-    ui.appendLog("info", 'Conversación finalizada por orden de voz ("deja de escuchar"). Micrófono apagado.', "VOZ");
+    controller.finalizarInterpretacionSinCambio();
+    ui.setMicStatus(`Escucha detenida por orden de voz ("${proposal.transcripcion || "adiós"}"). Micrófono liberado.`);
+    ui.appendLog("info", `Conversación finalizada por orden de voz ("${proposal.transcripcion || "adiós"}"). Micrófono apagado.`, "VOZ");
     return;
   }
   if (convAction === "CONFIRMAR") {
@@ -213,6 +229,7 @@ async function processAiProposal(proposal, roundtripMs, providerLabel) {
       ui.appendLog("ok", 'Confirmación explícita por voz recibida ("confirmar"). Ejecutando orden...', "CONFIRMAR");
       await handleConfirmProposal();
     } else {
+      controller.finalizarInterpretacionSinCambio();
       ui.appendLog("warn", 'Dijiste "confirmar", pero no hay ninguna propuesta pendiente.');
     }
     return;
@@ -221,16 +238,26 @@ async function processAiProposal(proposal, roundtripMs, providerLabel) {
     if (controller.activeProposal) {
       controller.invalidarPropuesta("Propuesta descartada por orden de voz.");
       ui.appendLog("info", "Propuesta descartada por orden de voz.", "VOZ");
+    } else {
+      controller.finalizarInterpretacionSinCambio();
     }
     return;
   }
 
   const outcome = controller.recibirPropuesta(proposal);
   if (outcome.accepted) {
-    const hint = audioManager.isConversing()
-      ? 'Di "confirmar" o pulsa Confirmar y ejecutar para enviarlo a AWS/WSS.'
-      : "Pulsa Confirmar y ejecutar para enviarlo a AWS y Postman WSS.";
-    ui.appendLog("info", hint, "CONFIRMAR");
+    if (!controller.localMode && !controller.armed) {
+      ui.appendLog(
+        "warn",
+        "Propuesta lista, pero el control REMOTO está DESARMADO: pulsa 'Habilitar control' antes de confirmar para enviarla a AWS y Postman WSS."
+      );
+      ui.setMicStatus("Pulsa 'Habilitar control' en Conexión AWS antes de confirmar para enviar a Postman WSS.");
+    } else {
+      const hint = audioManager.isConversing()
+        ? 'Di "confirmar" o pulsa Confirmar y ejecutar para enviarlo a AWS/WSS.'
+        : "Pulsa Confirmar y ejecutar para enviarlo a AWS y Postman WSS.";
+      ui.appendLog("info", hint, "CONFIRMAR");
+    }
   }
 }
 
@@ -417,7 +444,12 @@ async function handleConfirmProposal() {
       authenticated: api.isAuthenticated()
     });
   } catch (error) {
-    ui.appendLog("error", error.message || "No se pudo confirmar la propuesta.");
+    controller.finalizarInterpretacionSinCambio();
+    const msg = error.message || "No se pudo confirmar la propuesta.";
+    ui.appendLog("error", msg);
+    if (!controller.localMode && !controller.armed) {
+      ui.setAuthFeedback("Pulsa 'Habilitar control' abajo antes de confirmar órdenes remotas.", false);
+    }
   }
 }
 
