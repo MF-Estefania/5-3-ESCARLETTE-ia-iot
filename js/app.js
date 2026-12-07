@@ -22,6 +22,8 @@ const runtime = {
   vehicleId: APP_CONFIG.DEFAULT_VEHICLE_ID,
   catalogReady: false,
   lastHttpMovementId: null,
+  lastConfirmStartedAtMs: 0,
+  lastWsEventAtMs: 0,
   healthTimer: null
 };
 
@@ -38,7 +40,10 @@ const controller = new CommandController({
     if (evt.stage === "HTTP_ACCEPTED") {
       runtime.lastHttpMovementId = evt.id_movimiento ?? null;
       ui.setStage("http", `HTTP ${evt.status}${evt.id_movimiento ? ` #${evt.id_movimiento}` : ""}`, "ok");
-      ui.setStage("wss", "WSS: esperando...", "warn");
+      // No sobrescribir si el evento WSS ya llegó antes de resolverse el HTTP 201
+      if (runtime.lastWsEventAtMs < runtime.lastConfirmStartedAtMs) {
+        ui.setStage("wss", "WSS: esperando...", "warn");
+      }
       if (evt.latencyMs !== undefined) {
         ui.setStage("latency", `REST: ${evt.latencyMs} ms`, "ok");
       }
@@ -68,6 +73,9 @@ const wsClient = new WsClient(api, {
     ui.setWsButtonState(status === "connected");
   },
   onEvent: evt => {
+    if (evt.tipo_evento !== "estado_inicial") {
+      runtime.lastWsEventAtMs = performance.now();
+    }
     const isCorrelated =
       runtime.lastHttpMovementId !== null &&
       evt.id_movimiento !== null &&
@@ -438,6 +446,10 @@ function handleAiOrCaptureError(error) {
 async function handleConfirmProposal() {
   try {
     ui.appendLog("info", "Confirmación explícita pulsada por el usuario.", "CONFIRMAR");
+    if (!controller.localMode && controller.armed && controller.activeProposal) {
+      runtime.lastConfirmStartedAtMs = performance.now();
+      ui.setStage("wss", "WSS: esperando...", "warn");
+    }
     await controller.confirmarPropuesta({
       apiReady: runtime.apiAvailable,
       wsReady: wsClient.isConnected(),
